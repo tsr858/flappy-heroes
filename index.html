@@ -1,0 +1,262 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=0">
+    <title>Flappy Heroes: Ultimate Edition</title>
+    <style>
+        body { 
+            margin: 0; overflow: hidden; display: flex; flex-direction: column; 
+            justify-content: center; align-items: center; height: 100vh; 
+            /* START PAGE BACKGROUND */
+            background-image: url('bg.jpg'); 
+            background-color: #1a1a1a; /* Fallback color */
+            background-size: cover;
+            background-position: center;
+            font-family: 'Segoe UI', sans-serif; 
+            touch-action: manipulation; 
+        }
+
+        #ui-layer { 
+            position: absolute; color: white; text-align: center; 
+            z-index: 10; display: flex; flex-direction: column; align-items: center;
+            background: rgba(0, 0, 0, 0.7); 
+            padding: 30px; border-radius: 20px; backdrop-filter: blur(8px);
+            border: 2px solid rgba(255,255,255,0.1);
+        }
+
+        .screen { display: none; flex-direction: column; align-items: center; }
+        .active { display: flex; }
+
+        .btn-group { 
+            display: flex; flex-wrap: wrap; gap: 10px; 
+            justify-content: center; max-width: 400px; 
+        }
+
+        button { 
+            padding: 15px 25px; border: 2px solid #fff; border-radius: 12px; 
+            cursor: pointer; font-weight: bold; background: #333; 
+            color: white; transition: 0.2s; font-size: 16px;
+        }
+
+        button:hover { background: #555; transform: scale(1.05); }
+        
+        #play-now-btn { background: #2ecc71; font-size: 24px; padding: 20px 40px; margin-bottom: 15px; }
+        .settings-btn { background: #3498db; }
+        .nandi-btn { background: #f1c40f; color: black; border-color: #000; }
+
+        canvas { 
+            background-color: #70c5ce; border-radius: 12px; 
+            box-shadow: 0 15px 35px rgba(0,0,0,0.6); 
+            max-width: 95vw; max-height: 70vh; object-fit: contain;
+            display: none; /* Only shows when playing */
+        }
+        
+        h1 { font-size: 45px; margin: 0 0 20px 0; text-shadow: 3px 3px #000; color: #f1c40f; }
+        .toggle-btn { width: 220px; margin: 8px; }
+    </style>
+</head>
+<body>
+
+<div id="ui-layer">
+    <div id="start-screen" class="screen active">
+        <h1>FLAPPY HEROES</h1>
+        <button id="play-now-btn" onclick="showMenu()">PLAY NOW</button>
+        <button class="settings-btn" onclick="showSettings()">SETTINGS ⚙️</button>
+    </div>
+
+    <div id="settings-screen" class="screen">
+        <h1>SETTINGS</h1>
+        <button id="music-toggle" class="toggle-btn" onclick="toggleMusic()">Music: ON</button>
+        <button id="sfx-toggle" class="toggle-btn" onclick="toggleSFX()">Sound: ON</button>
+        <br>
+        <button onclick="hideSettings()">BACK</button>
+    </div>
+
+    <div id="menu-screen" class="screen">
+        <h2>Select Your Hero</h2>
+        <div class="btn-group">
+            <button onclick="selectChar(0)">Hasta Kachori😋</button>
+            <button onclick="selectChar(1)">Chalak Chera😎</button>
+            <button onclick="selectChar(2)">Chasmish👓</button>
+            <button onclick="selectChar(3)" class="nandi-btn">Nandi 🐮</button>
+            <button onclick="selectChar(4)">Senapati⚔️</button>
+        </div>
+    </div>
+</div>
+
+<canvas id="gameCanvas"></canvas>
+
+<script>
+    const canvas = document.getElementById("gameCanvas");
+    const ctx = canvas.getContext("2d");
+    canvas.width = 360; canvas.height = 640;
+
+    // --- ASSETS ---
+    const bgImg = new Image(); bgImg.src = "background.png"; 
+    const pipeTopImg = new Image(); pipeTopImg.src = "pipe_top.png";
+    const pipeBottomImg = new Image(); pipeBottomImg.src = "pipe_bottom.png";
+
+    // --- AUDIO ---
+    const music = new Audio('music.mp3'); music.loop = true;
+    const jumpSound = new Audio('jump.mp3');
+    const crashSound = new Audio('crash.mp3');
+
+    let musicEnabled = true;
+    let sfxEnabled = true;
+
+    const characters = [
+        { name: "Hasta Kachori",imgUrl:"hasta kachori.png",    gravity: 0.25, jump: -5.5 },
+        { name: "Chalak Chera", imgUrl: "chalak.png",   gravity: 0.32, jump: -7.0 },
+        { name: "Chasmish",     imgUrl: "chasmish.png", gravity: 0.18, jump: -4.0 },
+        { name: "Nandi",        imgUrl: "nandi.png",    gravity: 0.40, jump: -8.5 }, 
+        { name: "Senapati",     imgUrl: "senapati.png", gravity: 0.12, jump: -3.0 }
+    ];
+
+    characters.forEach(char => {
+        char.image = new Image();
+        char.image.src = char.imgUrl;
+        char.image.onerror = () => char.image.src = "https://placehold.co/200x200/444/white?text=" + char.name;
+    });
+
+    let selectedChar = characters[0];
+    let gameState = "START_PAGE"; 
+    let birdY, birdVelocity, pipes, score, frames, bgX = 0;
+    const birdSize = 100; 
+    const pipeWidth = 65;
+
+    // --- UI LOGIC ---
+    function showMenu() {
+        document.getElementById("start-screen").classList.remove("active");
+        document.getElementById("menu-screen").classList.add("active");
+    }
+
+    function showSettings() {
+        document.getElementById("start-screen").classList.remove("active");
+        document.getElementById("settings-screen").classList.add("active");
+    }
+
+    function hideSettings() {
+        document.getElementById("settings-screen").classList.remove("active");
+        document.getElementById("start-screen").classList.add("active");
+    }
+
+    function toggleMusic() {
+        musicEnabled = !musicEnabled;
+        document.getElementById("music-toggle").innerText = musicEnabled ? "Music: ON" : "Music: OFF";
+        if (!musicEnabled) music.pause();
+    }
+
+    function toggleSFX() {
+        sfxEnabled = !sfxEnabled;
+        document.getElementById("sfx-toggle").innerText = sfxEnabled ? "Sound: ON" : "Sound: OFF";
+    }
+
+    function selectChar(index) {
+        selectedChar = characters[index];
+        document.getElementById("ui-layer").style.display = "none";
+        canvas.style.display = "block";
+        if(musicEnabled) music.play().catch(()=>{});
+        resetGame();
+    }
+
+    function resetGame() {
+        birdY = canvas.height / 2;
+        birdVelocity = 0;
+        pipes = []; score = 0; frames = 0; bgX = 0;
+        gameState = "PLAYING";
+        requestAnimationFrame(loop);
+    }
+
+    function flap() {
+        if (gameState === "PLAYING") {
+            birdVelocity = selectedChar.jump;
+            if(sfxEnabled) { jumpSound.currentTime = 0; jumpSound.play(); }
+        } else if (gameState === "GAMEOVER") {
+            location.reload(); // Simplest way to restart to the start page
+        }
+    }
+
+    window.addEventListener("keydown", (e) => { if(e.code === "Space") flap(); });
+    canvas.addEventListener("touchstart", (e) => { e.preventDefault(); flap(); }, {passive: false});
+
+    // --- GAME LOOP ---
+    function loop() {
+        if (gameState !== "PLAYING") return;
+
+        // Scrolling BG
+        if (bgImg.complete && bgImg.naturalWidth !== 0) {
+            ctx.drawImage(bgImg, bgX, 0, canvas.width, canvas.height);
+            ctx.drawImage(bgImg, bgX + canvas.width, 0, canvas.width, canvas.height);
+            bgX -= 1; if (bgX <= -canvas.width) bgX = 0;
+        } else {
+            ctx.fillStyle = "#70c5ce"; ctx.fillRect(0, 0, canvas.width, canvas.height);
+        }
+
+        birdVelocity += selectedChar.gravity;
+        birdY += birdVelocity;
+
+        // Hero
+        ctx.save();
+        ctx.translate(85, birdY); 
+        let rotation = Math.min(Math.PI / 6, Math.max(-Math.PI / 8, birdVelocity * 0.04));
+        ctx.rotate(rotation);
+        ctx.drawImage(selectedChar.image, -birdSize/2, -birdSize/2, birdSize, birdSize);
+        ctx.restore();
+
+        // Pipes
+        if (frames % 100 === 0) {
+            let gap = 250; 
+            let topH = Math.random() * (canvas.height - gap - 200) + 100;
+            pipes.push({ x: canvas.width, top: topH, gap: gap, passed: false });
+        }
+
+        pipes.forEach((p, i) => {
+            p.x -= 3.0; 
+            if (pipeTopImg.complete && pipeBottomImg.complete && pipeTopImg.naturalWidth !== 0) {
+                ctx.drawImage(pipeTopImg, p.x, 0, pipeWidth, p.top);
+                ctx.drawImage(pipeBottomImg, p.x, p.top + p.gap, pipeWidth, canvas.height - (p.top + p.gap));
+            } else {
+                ctx.fillStyle = "#2e7d32"; ctx.fillRect(p.x, 0, pipeWidth, p.top);
+                ctx.fillRect(p.x, p.top + p.gap, pipeWidth, canvas.height);
+            }
+
+            let hb = birdSize * 0.35; 
+            if (85 + hb > p.x && 85 - hb < p.x + pipeWidth) {
+                if (birdY - hb < p.top || birdY + hb > p.top + p.gap) {
+                    gameState = "GAMEOVER";
+                    if(sfxEnabled) crashSound.play();
+                }
+            }
+            if (!p.passed && p.x < 85) { score++; p.passed = true; }
+            if (p.x + pipeWidth < 0) pipes.splice(i, 1);
+        });
+
+        if (birdY + (birdSize/4) > canvas.height || birdY - (birdSize/4) < 0) {
+            gameState = "GAMEOVER";
+            if(sfxEnabled) crashSound.play();
+        }
+
+        // Score UI
+        ctx.fillStyle = "white"; ctx.font = "bold 60px Arial"; ctx.textAlign = "center";
+        ctx.shadowColor = "black"; ctx.shadowBlur = 5;
+        ctx.fillText(score, canvas.width / 2, 80);
+        ctx.shadowBlur = 0;
+
+        if (gameState === "GAMEOVER") drawGameOver();
+        else { frames++; requestAnimationFrame(loop); }
+    }
+
+    function drawGameOver() {
+        ctx.fillStyle = "rgba(0,0,0,0.8)";
+        ctx.fillRect(0, 0, canvas.width, canvas.height);
+        ctx.fillStyle = "white"; ctx.font = "bold 40px Arial";
+        ctx.fillText("CRASHED!", canvas.width / 2, canvas.height / 2 - 20);
+        ctx.font = "24px Arial";
+        ctx.fillText("Score: " + score, canvas.width / 2, canvas.height / 2 + 30);
+        ctx.fillStyle = "#f1c40f";
+        ctx.fillText("Tap to Restart", canvas.width / 2, canvas.height / 2 + 80);
+    }
+</script>
+</body>
+</html>
